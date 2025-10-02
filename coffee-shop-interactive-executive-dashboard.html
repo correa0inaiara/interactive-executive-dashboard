@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard Executivo | Vendas da Cafeteria</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js CDN for charts -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'coffee-primary': '#6F4E37', // Medium Brown for coffee theme
+                        'coffee-light': '#D2B48C', // Tan/Beige
+                        'accent-dark': '#3C2F2F', // Darker contrast
+                        'neutral-bg': '#F7F4F1', // Off-white/Cream
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Custom styles for better chart visibility and general aesthetics */
+        body {
+            background-color: #F7F4F1; /* Neutral Background */
+            color: #3C2F2F;
+        }
+        .card {
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.06);
+            border-radius: 0.75rem; /* rounded-xl */
+        }
+        .kpi-value {
+            font-size: 2.25rem; /* text-4xl */
+            font-weight: 700; /* font-bold */
+        }
+        
+        /* Contêiner para o gráfico principal (Receita Diária) */
+        .chart-container-large {
+            height: 450px;
+        }
+
+        /* Contêiner para os gráficos menores (Top Products e Hourly Revenue) */
+        .chart-container-fixed {
+            height: 400px; 
+        }
+        
+        /* O CSS a seguir garante que o Canvas sempre ocupe 100% da dimensão definida pelo seu PARENT (os divs com classes -large ou -fixed) */
+        #revenueOverTimeChart, #topProductsChart, #revenueByHourChart {
+            max-width: 100%; 
+            height: 100% !important; /* Essencial: Garante que o canvas ocupe a altura total do seu contêiner pai */
+            width: 100% !important;
+        }
+
+        /* Força a responsividade em telas muito pequenas */
+        @media (max-width: 768px) {
+            .chart-container-large {
+                height: 350px; 
+            }
+            .chart-container-fixed {
+                height: 300px; /* Reduz a altura em telas móveis */
+            }
+        }
+    </style>
+</head>
+<body class="font-sans p-4 md:p-8">
+
+    <div class="max-w-7xl mx-auto">
+        <!-- Header -->
+        <header class="mb-8 p-4 bg-coffee-primary text-white card shadow-lg">
+            <h1 class="text-3xl font-bold">Dashboard Executivo da Cafeteria</h1>
+            <p class="text-coffee-light mt-1">Análise de Receita e Desempenho de Produtos</p>
+        </header>
+        
+        <!-- Upload Control Section -->
+        <section class="card p-4 bg-white mb-6 border-l-4 border-accent-dark">
+            <h2 class="text-xl font-semibold mb-3 text-accent-dark">Carregar Dados de Vendas (CSV)</h2>
+            <div class="flex flex-col sm:flex-row items-center space-y-4 sm:space-y-0 sm:space-x-4">
+                <input type="file" id="csvFileInput" accept=".csv" class="w-full sm:w-auto p-2 border border-gray-300 rounded-lg text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-coffee-light file:text-coffee-primary hover:file:bg-coffee-primary hover:file:text-white transition duration-200">
+                <button id="loadDataButton" class="w-full sm:w-auto px-6 py-2 text-sm font-semibold rounded-lg bg-coffee-primary text-white hover:bg-accent-dark transition duration-200" disabled>
+                    Analisar Dados
+                </button>
+            </div>
+        </section>
+
+        <!-- Loading Indicator -->
+        <div id="loading" class="text-center p-8 text-xl text-coffee-primary font-semibold">
+            <svg class="animate-spin -ml-1 mr-3 h-5 w-5 text-coffee-primary inline" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            Aguardando arquivo ou carregando dados iniciais...
+        </div>
+
+        <!-- Dashboard Content -->
+        <div id="dashboard-content" class="hidden">
+            
+            <!-- Key Performance Indicators (KPIs) -->
+            <section class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
+                
+                <!-- KPI 1: Total Revenue -->
+                <div class="card p-6 bg-white border-l-4 border-coffee-primary">
+                    <p class="text-sm font-medium text-gray-500">Receita Total</p>
+                    <p id="kpi-revenue" class="kpi-value text-coffee-primary mt-1">R$ 0,00</p>
+                    <p class="text-xs text-gray-400 mt-2">Soma de todas as vendas no período.</p>
+                </div>
+
+                <!-- KPI 2: Total Items Sold -->
+                <div class="card p-6 bg-white border-l-4 border-coffee-light">
+                    <p class="text-sm font-medium text-gray-500">Total de Itens Vendidos</p>
+                    <p id="kpi-transactions" class="kpi-value text-accent-dark mt-1">0</p>
+                    <p class="text-xs text-gray-400 mt-2">Contagem total de produtos vendidos.</p>
+                </div>
+
+                <!-- KPI 3: Average Item Value -->
+                <div class="card p-6 bg-white border-l-4 border-coffee-primary">
+                    <p class="text-sm font-medium text-gray-500">Valor Médio do Item (VMI)</p>
+                    <p id="kpi-atv" class="kpi-value text-coffee-primary mt-1">R$ 0,00</p>
+                    <p class="text-xs text-gray-400 mt-2">Receita Total / Total de Itens.</p>
+                </div>
+            </section>
+
+            <!-- Charts Section -->
+            <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+
+                <!-- Chart 1: Daily Revenue (CORRIGIDO: Removidas dimensões fixas do canvas) -->
+                <div class="card p-6 bg-white lg:col-span-2 chart-container-large">
+                    <h2 class="text-xl font-semibold mb-4 text-accent-dark">Receita Diária (R$)</h2>
+                    <canvas id="revenueOverTimeChart"></canvas> 
+                </div>
+
+                <!-- Chart 2: Top 5 Products (CORRIGIDO: Removidas dimensões fixas do canvas) -->
+                <div class="card p-6 bg-white chart-container-fixed">
+                    <h2 class="text-xl font-semibold mb-4 text-accent-dark">Top 5 Produtos por Receita</h2>
+                    <canvas id="topProductsChart"></canvas>
+                </div>
+
+                <!-- Chart 3: Revenue by Hour (CORRIGIDO: Removidas dimensões fixas do canvas) -->
+                <div class="card p-6 bg-white chart-container-fixed">
+                    <h2 class="text-xl font-semibold mb-4 text-accent-dark">Receita por Hora do Dia</h2>
+                    <canvas id="revenueByHourChart"></canvas>
+                </div>
+
+            </section>
+        </div>
+        
+        <!-- Error Message -->
+        <div id="error-message" class="hidden p-8 bg-red-100 text-red-700 border border-red-400 card mt-8">
+            <h2 class="font-bold">Erro ao Carregar os Dados</h2>
+            <p id="error-text">Não foi possível processar o arquivo CSV. Por favor, verifique se o formato está correto (datetime, product_name, total).</p>
+        </div>
+
+    </div>
+
+    <script>
+        // Global variables for file elements and data
+        let salesDataGlobal = [];
+        let csvFileInput;
+        let loadDataButton;
+        
+        // Armazena as instâncias dos gráficos para fácil atualização
+        let revenueChartInstance;
+        let productsChartInstance;
+        let hoursChartInstance;
+
+        /**
+         * Lê o conteúdo de um arquivo File object usando FileReader.
+         * @param {File} file O objeto File selecionado pelo usuário.
+         * @returns {Promise<string>} O conteúdo completo do CSV.
+         */
+        function fetchCSVContent(file) {
+            return new Promise((resolve, reject) => {
+                if (!file) {
+                    reject(new Error("Nenhum arquivo selecionado."));
+                    return;
+                }
+                const reader = new FileReader();
+                reader.onload = (event) => resolve(event.target.result);
+                reader.onerror = (error) => reject(new Error("Erro ao ler o arquivo CSV."));
+                reader.readAsText(file);
+            });
+        }
+
+        /**
+         * Converte a string CSV em um array de objetos.
+         * @param {string} csvText O conteúdo bruto do CSV.
+         * @returns {Array<Object>} Array de objetos de vendas processados.
+         */
+        function parseCSV(csvText) {
+            const lines = csvText.trim().split('\n');
+            if (lines.length < 2) return [];
+
+            // Delimitador definido como TAB ('\t')
+            const delimiter = '\t'; 
+
+            const headers = lines[0].split(delimiter).map(header => header.trim());
+            const data = [];
+
+            for (let i = 1; i < lines.length; i++) {
+                // Usar o caractere TAB ('\t') para dividir as linhas de dados
+                const currentLine = lines[i].split(delimiter); 
+                
+                // Validação defensiva: garantir que tenhamos colunas suficientes para datetime, product_name e total
+                if (currentLine.length < headers.length || currentLine[0] === undefined || currentLine[1] === undefined || currentLine[2] === undefined) {
+                    continue; 
+                }
+
+                const item = {};
+                
+                // Agora é seguro chamar .trim() nos elementos definidos
+                item[headers[0]] = currentLine[0].trim(); // datetime
+                item[headers[1]] = currentLine[1].trim(); // product_name
+                
+                // Obtém e limpa o valor total
+                const totalStr = currentLine[2].trim();
+                
+                // Garante que o valor total não esteja vazio e seja um número
+                if (totalStr === '') continue;
+                // Substitui vírgulas por pontos se o formato for Brasileiro (R$,XX) e tenta parsear
+                item[headers[2]] = parseFloat(totalStr.replace(',', '.')); 
+
+                if (!isNaN(item[headers[2]])) {
+                    data.push(item);
+                }
+            }
+            return data;
+        }
+
+        /**
+         * Processa os dados brutos para calcular KPIs e preparar dados para gráficos.
+         * Foi corrigido para usar a conversão de data explícita para evitar problemas de fuso horário.
+         * @param {Array<Object>} salesData Dados de vendas parsed.
+         * @returns {Object} Dados processados para o dashboard.
+         */
+        function processData(salesData) {
+            let totalRevenue = 0;
+            // Use uma cópia filtrada para a contagem total de itens para evitar contagem dupla ou items com data inválida
+            const validSalesData = []; 
+            const dailyRevenue = {}; // { YYYY-MM-DD: revenue }
+            const productRevenue = {}; // { product_name: revenue }
+            const hourlyRevenue = Array(24).fill(0); // [0..23] for hours
+
+            for (const item of salesData) {
+                const dateTimeStr = item.datetime; // Ex: "2025-08-18 7:03"
+                let date;
+
+                // --- INÍCIO DA CORREÇÃO DE PARSING DE DATA ---
+                try {
+                    // Divide data (2025-08-18) e hora (7:03)
+                    const [datePart, timePart] = dateTimeStr.split(' ');
+                    
+                    if (!datePart || !timePart) throw new Error('Formato inválido.');
+
+                    // Parse YYYY-MM-DD
+                    const [year, month, day] = datePart.split('-').map(Number);
+                    // Parse H:MM (lida com horas de 1 ou 2 dígitos)
+                    const [hour, minute] = timePart.split(':').map(Number);
+
+                    // Cria o objeto Date, forçando a interpretação LOCAL.
+                    // ATENÇÃO: Os meses no construtor de Date são baseados em 0 (Jan = 0, Ago = 7, Set = 8).
+                    date = new Date(year, month - 1, day, hour, minute);
+
+                    // Validação após parsing manual
+                    if (isNaN(date.getTime())) throw new Error('Valores numéricos inválidos.');
+
+                } catch (e) {
+                    console.warn('Pulando item devido a formato de data/hora inválido ou falha no parsing manual:', dateTimeStr, e.message);
+                    continue; 
+                }
+                // --- FIM DA CORREÇÃO DE PARSING DE DATA ---
+
+                
+                validSalesData.push(item); // Item válido é adicionado para contagem
+
+                const revenue = item.total;
+                
+                // 1. KPIs & Total Revenue
+                totalRevenue += revenue;
+
+                // 2. Daily Revenue (Revenue Over Time)
+                // Usando métodos 'Local' para formatar a data, correspondendo ao fuso horário local.
+                const dateKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+                dailyRevenue[dateKey] = (dailyRevenue[dateKey] || 0) + revenue;
+
+                // 3. Product Revenue (Top Products)
+                const productName = item.product_name;
+                productRevenue[productName] = (productRevenue[productName] || 0) + revenue;
+
+                // 4. Hourly Revenue
+                const hour = date.getHours();
+                hourlyRevenue[hour] += revenue;
+            }
+
+            const totalItems = validSalesData.length;
+            // Calculate Final KPIs
+            const avgItemValue = totalItems > 0 ? totalRevenue / totalItems : 0;
+
+            // Prepare Daily Revenue Chart Data
+            const sortedDates = Object.keys(dailyRevenue).sort();
+            const revenueLabels = sortedDates;
+            const revenueData = sortedDates.map(date => dailyRevenue[date]);
+
+            // Prepare Top Products Chart Data
+            const sortedProducts = Object.entries(productRevenue)
+                .sort(([, a], [, b]) => b - a)
+                .slice(0, 5); // Top 5
+            const productLabels = sortedProducts.map(([name]) => name);
+            const productData = sortedProducts.map(([, revenue]) => revenue);
+
+            return {
+                kpis: {
+                    totalRevenue,
+                    totalItems,
+                    avgItemValue,
+                },
+                charts: {
+                    dailyRevenue: { labels: revenueLabels, data: revenueData },
+                    topProducts: { labels: productLabels, data: productData },
+                    hourlyRevenue: { 
+                        labels: Array.from({ length: 24 }, (_, i) => `${i}h`),
+                        data: hourlyRevenue 
+                    }
+                }
+            };
+        }
+
+        /**
+         * Formata um número para a moeda brasileira (Real - R$).
+         * @param {number} value O valor a ser formatado.
+         * @returns {string} O valor formatado como moeda.
+         */
+        function formatCurrency(value) {
+            // Formata para Real (R$) com duas casas decimais
+            return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+        }
+
+        /**
+         * Atualiza os cartões de KPI.
+         * @param {Object} kpis Objeto contendo os valores dos KPIs.
+         */
+        function renderKPIs(kpis) {
+            document.getElementById('kpi-revenue').textContent = formatCurrency(kpis.totalRevenue);
+            document.getElementById('kpi-transactions').textContent = kpis.totalItems.toLocaleString('pt-BR');
+            document.getElementById('kpi-atv').textContent = formatCurrency(kpis.avgItemValue);
+        }
+
+        /**
+         * Inicializa o gráfico de Receita Diária.
+         * @param {Object} data Dados para o gráfico.
+         */
+        function renderRevenueChart(data) {
+            const ctx = document.getElementById('revenueOverTimeChart').getContext('2d');
+            if (revenueChartInstance) revenueChartInstance.destroy();
+            revenueChartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: data.labels,
+                    datasets: [{
+                        label: 'Receita Diária (R$)',
+                        data: data.data,
+                        borderColor: '#6F4E37', // coffee-primary
+                        backgroundColor: 'rgba(100, 78, 55, 0.1)',
+                        tension: 0.3,
+                        borderWidth: 3,
+                        pointRadius: 3,
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    // Garante que o Chart.js não tente forçar uma proporção, 
+                    maintainAspectRatio: false, // ESSENCIAL para respeitar o height do CSS do container
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            title: { display: true, text: 'Receita (R$)' },
+                            ticks: { callback: function(value) { return formatCurrency(value).replace('R$', ''); } }
+                        },
+                        x: {
+                             // Use 'time' scale for better date handling if data spans long period, otherwise 'category' is fine
+                        }
+                    },
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    return ' Receita: ' + formatCurrency(context.parsed.y);
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        /**
+         * Inicializa o gráfico de Top 5 Produtos.
+         * @param {Object} data Dados para o gráfico.
+         */
+        function renderTopProductsChart(data) {
+            const ctx = document.getElementById('topProductsChart').getContext('2d');
+            if (productsChartInstance) productsChartInstance.destroy();
+            productsChartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: data.labels,
+                    datasets: [{
+                        label: 'Receita (R$)',
+                        data: data.data,
+                        backgroundColor: [
+                            '#6F4E37', // Coffee Primary
+                            '#D2B48C', // Coffee Light
+                            '#967969',
+                            '#4A2E1D',
+                            '#AF8260'
+                        ],
+                        borderColor: '#3C2F2F',
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false, // ESSENCIAL para respeitar o height do CSS do container
+                    indexAxis: 'y', // Horizontal bars for better product name readability
+                    scales: {
+                        x: {
+                            beginAtZero: true,
+                            title: { display: true, text: 'Receita (R$)' },
+                            ticks: { callback: function(value) { return formatCurrency(value).replace('R$', ''); } }
+                        },
+                        y: {
+                            title: { display: true, text: 'Produto' }
+                        }
+                    },
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    return ' Receita: ' + formatCurrency(context.parsed.x);
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        
+        /**
+         * Inicializa o gráfico de Receita por Hora do Dia.
+         * @param {Object} data Dados para o gráfico.
+         */
+        function renderHourlyRevenueChart(data) {
+            const ctx = document.getElementById('revenueByHourChart').getContext('2d');
+            if (hoursChartInstance) hoursChartInstance.destroy();
+            hoursChartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: data.labels,
+                    datasets: [{
+                        label: 'Receita (R$)',
+                        data: data.data,
+                        backgroundColor: '#D2B48C', // Coffee Light
+                        borderColor: '#6F4E37',
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false, // ESSENCIAL para respeitar o height do CSS do container
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            title: { display: true, text: 'Receita (R$)' },
+                            ticks: { callback: function(value) { return formatCurrency(value).replace('R$', ''); } }
+                        },
+                        x: {
+                            title: { display: true, text: 'Hora do Dia (24h)' }
+                        }
+                    },
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    return ' Receita: ' + formatCurrency(context.parsed.y);
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        const loadingSpinnerHTML = '<svg class="animate-spin -ml-1 mr-3 h-5 w-5 text-coffee-primary inline" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>';
+        const loadingMessageProcessing = loadingSpinnerHTML + ' Carregando e processando dados...';
+        const loadingMessageInitial = loadingSpinnerHTML + ' Aguardando arquivo ou carregando dados iniciais...';
+        const loadingMessageReady = 'Selecione um arquivo CSV de vendas e clique em "Analisar Dados".';
+
+
+        /**
+         * Função principal para carregar, processar e renderizar o dashboard
+         * a partir do arquivo selecionado pelo usuário.
+         */
+        async function loadAndProcessData() {
+            loadDataButton.disabled = true;
+            const file = csvFileInput.files[0];
+            if (!file) {
+                 loadDataButton.disabled = false;
+                 return;
+            }
+
+            const loadingElement = document.getElementById('loading');
+            const dashboardContent = document.getElementById('dashboard-content');
+            const errorMessage = document.getElementById('error-message');
+
+            // Reset visual state
+            dashboardContent.classList.add('hidden');
+            errorMessage.classList.add('hidden');
+            loadingElement.classList.remove('hidden');
+            loadingElement.innerHTML = loadingMessageProcessing;
+            
+            try {
+                // 1. Fetch CSV Content (Read local file)
+                const csvText = await fetchCSVContent(file);
+                
+                // 2. Parse Data
+                const salesData = parseCSV(csvText);
+                salesDataGlobal = salesData; // Store global copy
+
+                if (salesData.length === 0) {
+                    throw new Error("O arquivo CSV está vazio ou os dados estão malformados.");
+                }
+
+                // 3. Process Data for KPIs and Charts
+                const processed = processData(salesData);
+
+                // 4. Render
+                renderKPIs(processed.kpis);
+                renderRevenueChart(processed.charts.dailyRevenue);
+                renderTopProductsChart(processed.charts.topProducts);
+                renderHourlyRevenueChart(processed.charts.hourlyRevenue);
+
+                // 5. Display Dashboard
+                loadingElement.classList.add('hidden');
+                dashboardContent.classList.remove('hidden');
+
+            } catch (error) {
+                console.error("Dashboard initialization error:", error);
+                loadingElement.classList.add('hidden');
+                errorMessage.classList.remove('hidden');
+                // Adiciona uma mensagem de erro mais útil caso o problema seja de formato
+                document.getElementById('error-text').textContent = "Erro ao processar os dados. Verifique se o arquivo usa TAB como separador e as colunas: datetime, product_name, total. Detalhe técnico: " + error.message;
+
+            } finally {
+                 // Re-enable button
+                 loadDataButton.disabled = false;
+            }
+        }
+
+        /**
+         * Função auxiliar para carregar o arquivo anexado na inicialização do Canvas.
+         */
+        async function initialLoadFromCanvasEnvironment() {
+            const loadingElement = document.getElementById('loading');
+            const dashboardContent = document.getElementById('dashboard-content');
+            
+            // Usando o nome do arquivo "coffee_shop_sales.csv"
+            const CSV_FILE_PATH_CANVAS = "coffee_shop_sales.csv"; 
+
+            // Garante a mensagem inicial
+            loadingElement.innerHTML = loadingMessageInitial;
+
+            try {
+                // Verifica se o arquivo anexado existe no ambiente
+                const fileData = window.uploadedFiles[CSV_FILE_PATH_CANVAS];
+                if (!fileData) throw new Error("Arquivo não encontrado no ambiente Canvas. Por favor, faça o upload manualmente.");
+                
+                // Exibe processamento
+                loadingElement.innerHTML = loadingMessageProcessing;
+
+                const salesData = parseCSV(fileData);
+                salesDataGlobal = salesData; 
+
+                if (salesData.length === 0) throw new Error("Dados malformados ou vazios.");
+
+                const processed = processData(salesData);
+                renderKPIs(processed.kpis);
+                renderRevenueChart(processed.charts.dailyRevenue);
+                renderTopProductsChart(processed.charts.topProducts);
+                renderHourlyRevenueChart(processed.charts.hourlyRevenue);
+
+                loadingElement.classList.add('hidden');
+                dashboardContent.classList.remove('hidden');
+                
+            } catch (error) {
+                console.warn("Falha no carregamento inicial automático:", error.message);
+                loadingElement.classList.add('hidden');
+                document.getElementById('loading').innerHTML = loadingMessageReady;
+                document.getElementById('loading').classList.remove('hidden'); // Exibe a nova instrução
+            }
+        }
+
+        /**
+         * Configura ouvintes de eventos na inicialização.
+         */
+        window.onload = function() {
+            csvFileInput = document.getElementById('csvFileInput');
+            loadDataButton = document.getElementById('loadDataButton');
+            
+            // Habilita o botão 'Analisar Dados' quando um arquivo é selecionado
+            csvFileInput.addEventListener('change', () => {
+                loadDataButton.disabled = csvFileInput.files.length === 0;
+            });
+
+            // Evento de clique para carregar e processar os dados
+            loadDataButton.addEventListener('click', loadAndProcessData);
+
+            // Tenta carregar o arquivo pré-anexado na inicialização do Canvas
+            initialLoadFromCanvasEnvironment();
+        };
+
+    </script>
+</body>
+</html>
